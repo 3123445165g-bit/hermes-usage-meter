@@ -1,60 +1,34 @@
-// Focused tests for the compact Token / cost heatmap and dynamic profile controls in usage-meter.
+// Focused tests for language resolution, profile controls and the usage calendar.
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createRequire } from 'node:module'
+import { React, loadPlugin, renderToStaticMarkup } from './fake-sdk.mjs'
 
-function resolveHermesHome() {
-  if (process.env.HERMES_HOME) return process.env.HERMES_HOME
-  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-    return path.join(process.env.LOCALAPPDATA, 'hermes')
-  }
-  return path.join(os.homedir(), '.hermes')
+const mod = await loadPlugin()
+for (const [detected, expected] of [['zh-CN', 'zh'], ['ZH-Hant', 'zh'], ['en-US', 'en'], ['', 'en']]) {
+  assert.equal(mod.resolveLang('auto', detected), expected)
+}
+assert.equal(mod.resolveLang('zh', 'en-US'), 'zh')
+assert.equal(mod.resolveLang('en', 'zh-CN'), 'en')
+
+const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+try {
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { language: 'zh-TW' } })
+  globalThis.document = { documentElement: { lang: 'en-US' } }
+  assert.equal(mod.resolveLang('auto'), 'en')
+  document.documentElement.lang = ''
+  assert.equal(mod.resolveLang('auto'), 'zh')
+  delete globalThis.document
+  delete globalThis.navigator
+  assert.equal(mod.resolveLang('auto'), 'en')
+} finally {
+  delete globalThis.document
+  if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator)
 }
 
-function createHermesRequire(hermes) {
-  for (const rel of ['apps/desktop/package.json', 'web/package.json', 'package.json']) {
-    const pkg = path.join(hermes, 'hermes-agent', rel)
-    if (!fs.existsSync(pkg)) continue
-    try {
-      const req = createRequire(pkg)
-      req.resolve('react')
-      return req
-    } catch {
-      // try next workspace package
-    }
-  }
-  throw new Error(`Could not resolve 'react' under ${path.join(hermes, 'hermes-agent')}`)
+for (const [lang, all] of [['en', 'All'], ['zh', '全部']]) {
+  const profiles = [{ id: 'default', label: 'default' }, { id: 'work', label: 'work' }]
+  assert.deepEqual(mod.buildProfileOptions({ profiles: ['default'] }, 'all', lang), profiles.slice(0, 1))
+  assert.deepEqual(mod.buildProfileOptions({ profiles: ['default', 'work'] }, 'all', lang), [{ id: 'all', label: all }, ...profiles])
 }
-
-const here = path.dirname(fileURLToPath(import.meta.url))
-const repoRoot = path.dirname(here)
-const hermes = resolveHermesHome()
-const require = createHermesRequire(hermes)
-const reactPath = pathToFileURL(require.resolve('react')).href
-const serverPath = pathToFileURL(require.resolve('react-dom/server')).href
-const src = fs.readFileSync(path.join(repoRoot, 'desktop-plugin', 'plugin.js'), 'utf8')
-const patched = src
-  .replace("from '@hermes/plugin-sdk'", `from '${pathToFileURL(path.join(here, 'fake-sdk.mjs')).href}'`)
-  .replace("from 'react'", `from '${reactPath}'`)
-  .replace(/export default \{/, 'export const __plugin = {') +
-  '\nexport { UsageCalendar, contributionWeeks, calendarHeat, buildProfileOptions }\nexport const __setStore = s => { store = s }\n'
-const out = path.join(here, 'calendar.under-test.mjs')
-fs.writeFileSync(out, patched)
-const React = await import(reactPath)
-const { renderToStaticMarkup } = await import(serverPath)
-const mod = await import(pathToFileURL(out).href)
-mod.__setStore({ get: (_key, fallback) => fallback, set() {} })
-
-// Dynamic profile selector: single profile omits "all"; multi-profile prepends "all".
-assert.deepEqual(mod.buildProfileOptions({ profiles: ['default'] }, 'all'), [{ id: 'default', label: 'default' }])
-assert.deepEqual(mod.buildProfileOptions({ profiles: ['default', 'work'] }, 'all'), [
-  { id: 'all', label: '全部' },
-  { id: 'default', label: 'default' },
-  { id: 'work', label: 'work' }
-])
 
 const daily = Array.from({ length: 14 }, (_, i) => ({
   day: `2026-06-${String(i + 1).padStart(2, '0')}`,
@@ -86,22 +60,34 @@ assert.notEqual(low, high)
 assert.match(low, /var\(--ui-accent\)/)
 assert.match(high, /var\(--ui-accent\)/)
 
-const tokens = renderToStaticMarkup(React.createElement(mod.UsageCalendar, { daily, metric: 'tokens' }))
-assert.match(tokens, /Token 活动/)
-assert.match(tokens, /6月/)
-assert.match(tokens, /width:12px/)
-assert.match(tokens, /height:12px/)
-assert.doesNotMatch(tokens, /<table|周一|2026 年 6 月/)
-assert.match(tokens, /data-tip-delay="0"/)
-assert.match(tokens, /data-tip="2026-06-01 · 共 12\.0k Token/)
-assert.match(tokens, /输入 12\.0k/)
-assert.match(tokens, /缓存 3\.0k/)
+function calendar(lang, metric) {
+  return renderToStaticMarkup(React.createElement(mod.LanguageContext.Provider, { value: mod.messages[lang] },
+    React.createElement(mod.UsageCalendar, { daily, metric })))
+}
 
-const cost = renderToStaticMarkup(React.createElement(mod.UsageCalendar, { daily, metric: 'cost' }))
-assert.match(cost, /花费活动（实扣优先）/)
-assert.match(cost, /data-tip="2026-06-01 · 花费 \$7\.50（已核对实扣 0\/2 次） · 估算 \$12\.34/)
-assert.match(cost, /\$7\.50/)
-assert.match(cost, /已核对实扣 0\/2 次/)
-
-fs.rmSync(out, { force: true })
-console.log('compact calendar & profile selector tests: PASS')
+for (const lang of ['zh', 'en']) {
+  const tokens = calendar(lang, 'tokens')
+  const cost = calendar(lang, 'cost')
+  for (const html of [tokens, cost]) {
+    assert.match(html, /width:12px/)
+    assert.match(html, /height:12px/)
+    assert.match(html, /data-tip-delay="0"/)
+    assert.doesNotMatch(html, /<table/)
+    assert.match(html, lang === 'zh' ? />6月</ : />Jun</)
+    if (lang === 'en') assert.doesNotMatch(html, /[\u4e00-\u9fff]/u)
+  }
+  if (lang === 'zh') {
+    assert.match(tokens, /Token 活动/)
+    assert.match(tokens, /共 12\.0k Token · 输入 12\.0k（缓存 3\.0k）· 输出 0 · 2 次调用/)
+    assert.match(cost, /花费活动（实扣优先）/)
+    assert.match(cost, /data-tip="2026-06-01 · 花费 \$7\.50（已核对实扣 0\/2 次） · 估算 \$12\.34/)
+  } else {
+    assert.match(tokens, /Token Activity/)
+    assert.match(tokens, />Tokens</)
+    assert.match(cost, />Cost</)
+    assert.match(tokens, /data-tip="2026-06-01 · 12\.0k tokens · Input 12\.0k \(cached 3\.0k\) · Output 0 · 2 calls/)
+    assert.match(cost, /Cost Activity \(actual-first\)/)
+    assert.match(cost, /data-tip="2026-06-01 · Cost \$7\.50 \(0\/2 calls reconciled\) · Estimate \$12\.34/)
+  }
+}
+console.log('Language resolution, profile selector and calendar: PASS (zh, en; zero CJK in English markup)')

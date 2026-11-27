@@ -8,9 +8,10 @@ A read-only cost, context, timing, history, and account-balance monitor for the 
 
 ## Features
 
+- **Interface language**. Auto follows the Hermes Desktop language. Choose EN or 中文 from the language menu in the page header to override it. The page, right pane and status bar update immediately and remember your choice.
 - **Status-bar chip**: Displays `session estimate · today's total` (aggregated across all discovered local profiles) and opens the full dashboard on click.
 - **Right-hand Usage pane**: Live session estimate / reconciled actuals / cache hit rate, context window usage bar, input-size trend for the last 80 calls, and top 5 most expensive calls.
-- **Sidebar "费用与上下文" (Usage Meter) page with 5 tabs**:
+- **Sidebar Usage Meter page with 5 tabs**:
   - **Session Cost**: Estimated vs. reconciled OpenRouter `/generation` actual cost, call counts, token breakdown, cache hit ratio & savings, cost-composition donut, per-call bar chart, **per-model breakdown (actual-first, including auxiliary tasks, image/video media generation, and subagents)**, task split (main loop / background review / title / compression / subagents), and call-by-call table.
   - **Context**: Live gateway `session.context_breakdown`, role token split of the active window, per-call context growth trend (total & delta, marking compressions and model switches), context events, tool token footprint, and file activity.
   - **Timing**: Total user wait time, per-turn breakdown into Model / Tools / Waiting for User / Other, call latency stats (median / P90 / max, TTFT, pure streaming throughput in tok/s), tool latency ranking, and **idle cache-rebuild overhead** (TTL derived dynamically from actual cache-hit rates rather than hard-coded). Background reviews and system turns are separated from user wait time.
