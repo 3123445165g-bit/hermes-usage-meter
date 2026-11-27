@@ -1,0 +1,9 @@
+{
+  "name": "usage-meter",
+  "label": "费用与上下文",
+  "description": "Read-only cost / context views (state.db + agent.log + OpenRouter generation lookups) for the usage-meter desktop plugin.",
+  "icon": "Activity",
+  "version": "0.1.0",
+  "tab": { "hidden": true },
+  "api": "plugin_api.py"
+}
